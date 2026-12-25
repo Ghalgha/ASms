@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                     val prefs = getSharedPreferences("asms_log", MODE_PRIVATE)
                     val status = prefs.getString("last_status", "Нет данных").orEmpty()
                     val history = prefs.getString("history", "").orEmpty()
-                    "Статус: $status\\n\\nИстория отправок:\\n" +
+                    "Статус: $status\n\nИстория отправок:\n" +
                         if (history.isBlank()) "Записей пока нет." else history
                 }
             )
