@@ -28,14 +28,12 @@ data class SimOption(val subscriptionId: Int, val label: String)
 
 class MainActivity : ComponentActivity() {
     private var pendingNumbers = emptyArray<String>()
-    private var pendingWords = emptyArray<String>()
     private var pendingMin = 60L
     private var pendingMax = 120L
-    private var pendingWordCount = 5
     private var pendingSubscriptionId = SubscriptionManager.INVALID_SUBSCRIPTION_ID
 
     private val smsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startSchedule(pendingNumbers, pendingWords, pendingMin, pendingMax, pendingWordCount, pendingSubscriptionId)
+        if (granted) startSchedule(pendingNumbers, pendingMin, pendingMax, pendingSubscriptionId)
     }
 
     private val phonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -63,15 +61,13 @@ class MainActivity : ComponentActivity() {
                         phonePermission.launch(Manifest.permission.READ_PHONE_STATE)
                     }
                 },
-                onStart = { numbers, words, min, max, count, subscriptionId ->
+                onStart = { numbers, min, max, subscriptionId ->
                     pendingNumbers = numbers
-                    pendingWords = words
                     pendingMin = min
                     pendingMax = max
-                    pendingWordCount = count
                     pendingSubscriptionId = subscriptionId
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
-                        startSchedule(numbers, words, min, max, count, subscriptionId)
+                        startSchedule(numbers, min, max, subscriptionId)
                     } else {
                         smsPermission.launch(Manifest.permission.SEND_SMS)
                     }
@@ -106,7 +102,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startSchedule(numbers: Array<String>, words: Array<String>, min: Long, max: Long, count: Int, subscriptionId: Int) {
+    private fun startSchedule(numbers: Array<String>, min: Long, max: Long, subscriptionId: Int) {
         if (subscriptionId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
             getSharedPreferences("asms_log", MODE_PRIVATE).edit()
                 .putString("last_status", "Не выбрана активная SIM-карта.").apply()
@@ -118,10 +114,8 @@ class MainActivity : ComponentActivity() {
         val request = OneTimeWorkRequestBuilder<SmsWorker>()
             .setInputData(workDataOf(
                 "numbers" to numbers,
-                "words" to words,
                 "minSeconds" to min,
                 "maxSeconds" to max,
-                "wordCount" to count,
                 "recipientIndex" to 0,
                 "subscriptionId" to subscriptionId
             ))
@@ -138,22 +132,19 @@ private fun DictionarySmsScreen(
     selectedSimId: Int,
     onSelectSim: (Int) -> Unit,
     onReloadSims: () -> Unit,
-    onStart: (Array<String>, Array<String>, Long, Long, Int, Int) -> Unit,
+    onStart: (Array<String>, Long, Long, Int) -> Unit,
     onStop: () -> Unit,
     getHistory: () -> String
 ) {
     var numbersText by remember { mutableStateOf("") }
-    var wordsText by remember { mutableStateOf("") }
     var minSeconds by remember { mutableStateOf("60") }
     var maxSeconds by remember { mutableStateOf("120") }
-    var wordCount by remember { mutableStateOf("5") }
     var status by remember { mutableStateOf("Не запущено") }
     var consentConfirmed by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(getHistory()) }
     var confirm by remember { mutableStateOf(false) }
     var simMenuExpanded by remember { mutableStateOf(false) }
     var parsedNumbers by remember { mutableStateOf(emptyArray<String>()) }
-    var parsedWords by remember { mutableStateOf(emptyArray<String>()) }
 
     MaterialTheme {
         Column(
@@ -185,16 +176,7 @@ private fun DictionarySmsScreen(
                 label = { Text("Номера получателей — по одному в строке") },
                 placeholder = { Text("+358401234567\n+358409876543") }
             )
-            OutlinedTextField(
-                value = wordsText, onValueChange = { wordsText = it },
-                modifier = Modifier.fillMaxWidth(), minLines = 4,
-                label = { Text("Словарь — по одному слову или фразе в строке") }
-            )
-            OutlinedTextField(
-                value = wordCount, onValueChange = { wordCount = it.filter(Char::isDigit) },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Количество случайных слов в SMS") }
-            )
+            Text("Текст каждого SMS генерируется автоматически на русском языке. Длина: от 3 до 68 символов с пробелами и знаками препинания.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = minSeconds, onValueChange = { minSeconds = it.filter(Char::isDigit) },
@@ -213,23 +195,18 @@ private fun DictionarySmsScreen(
             }
             Button(onClick = {
                 val numbers = numbersText.lines().map(String::trim).filter(String::isNotBlank).distinct()
-                val words = wordsText.lines().map(String::trim).filter(String::isNotBlank)
                 val min = minSeconds.toLongOrNull()
                 val max = maxSeconds.toLongOrNull()
-                val count = wordCount.toIntOrNull()
                 when {
                     sims.none { it.subscriptionId == selectedSimId } -> status = "Выберите активную SIM-карту."
                     !consentConfirmed -> status = "Подтвердите согласие всех получателей."
                     numbers.isEmpty() || numbers.any { !it.matches(Regex("^\\+?[0-9][0-9 ()-]{5,19}$")) } ->
                         status = "Проверьте список телефонных номеров."
                     numbers.size > 10 -> status = "В этой версии допускается не более 10 номеров."
-                    words.size < 2 -> status = "Добавьте в словарь не менее двух слов или фраз."
                     min == null || max == null || min < 60 || max < min || max > 86400 ->
                         status = "Интервал: от 60 секунд до 24 часов; верхняя граница не меньше нижней."
-                    count == null || count !in 2..20 -> status = "Количество слов должно быть от 2 до 20."
                     else -> {
                         parsedNumbers = numbers.toTypedArray()
-                        parsedWords = words.toTypedArray()
                         confirm = true
                     }
                 }
@@ -257,12 +234,12 @@ private fun DictionarySmsScreen(
             title = { Text("Подтвердить запуск") },
             text = { Text(
                 "Отправлять SMS через ${sims.first { it.subscriptionId == selectedSimId }.label} на ${parsedNumbers.size} номер(а). " +
-                    "Случайный интервал: $minSeconds–$maxSeconds сек., слов в сообщении: $wordCount. Продолжать до остановки?"
+                    "Случайный интервал: $minSeconds–$maxSeconds сек. Длина каждого сообщения — 3–68 символов. Продолжать до остановки?"
             ) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
-                    onStart(parsedNumbers, parsedWords, minSeconds.toLong(), maxSeconds.toLong(), wordCount.toInt(), selectedSimId)
+                    onStart(parsedNumbers, minSeconds.toLong(), maxSeconds.toLong(), selectedSimId)
                     status = "Расписание запущено."
                 }) { Text("Подтвердить") }
             },
