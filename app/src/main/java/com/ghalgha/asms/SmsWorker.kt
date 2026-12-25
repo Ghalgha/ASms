@@ -46,7 +46,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
             .setInitialDelay(interval, TimeUnit.MINUTES)
             .addTag("asms")
             .build()
-        WorkManager.getInstance(applicationContext).enqueueUniqueWork("asms-send", ExistingWorkPolicy.REPLACE, next)
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork("asms-send", ExistingWorkPolicy.APPEND, next)
         return Result.success()
     }
 }
