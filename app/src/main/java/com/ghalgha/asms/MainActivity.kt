@@ -52,6 +52,13 @@ class MainActivity : ComponentActivity() {
                     WorkManager.getInstance(this).cancelUniqueWork("asms-send")
                     getSharedPreferences("asms_log", MODE_PRIVATE).edit()
                         .putString("last_status", "Расписание остановлено").apply()
+                },
+                getHistory = {
+                    val prefs = getSharedPreferences("asms_log", MODE_PRIVATE)
+                    val status = prefs.getString("last_status", "Нет данных").orEmpty()
+                    val history = prefs.getString("history", "").orEmpty()
+                    "Статус: $status\\n\\nИстория отправок:\\n" +
+                        if (history.isBlank()) "Записей пока нет." else history
                 }
             )
         }
@@ -80,7 +87,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DictionarySmsScreen(
     onStart: (Array<String>, Array<String>, Long, Long, Int) -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    getHistory: () -> String
 ) {
     var numbersText by remember { mutableStateOf("") }
     var wordsText by remember { mutableStateOf("") }
@@ -88,6 +96,7 @@ private fun DictionarySmsScreen(
     var maxSeconds by remember { mutableStateOf("120") }
     var wordCount by remember { mutableStateOf("5") }
     var status by remember { mutableStateOf("Не запущено") }
+    var history by remember { mutableStateOf(getHistory()) }
     var confirm by remember { mutableStateOf(false) }
     var parsedNumbers by remember { mutableStateOf(emptyArray<String>()) }
     var parsedWords by remember { mutableStateOf(emptyArray<String>()) }
@@ -152,6 +161,12 @@ private fun DictionarySmsScreen(
                 status = "Расписание остановлено."
             }, modifier = Modifier.fillMaxWidth()) { Text("Остановить") }
             Text(status, style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(
+                onClick = { history = getHistory() },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Обновить историю") }
+            Text("История отправок", style = MaterialTheme.typography.titleMedium)
+            Text(history, style = MaterialTheme.typography.bodySmall)
             Text(
                 "Приложение отправляет сообщения только вручную указанным получателям, давшим согласие. " +
                     "Минимальная пауза — 60 секунд. Android может задерживать фоновые задачи, поэтому точность до секунды не гарантируется. " +
