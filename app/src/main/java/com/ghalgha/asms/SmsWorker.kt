@@ -24,15 +24,13 @@ import kotlin.random.Random
 class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val numbers = inputData.getStringArray("numbers") ?: return Result.failure()
-        val words = inputData.getStringArray("words") ?: return Result.failure()
         val minSeconds = inputData.getLong("minSeconds", 60)
         val maxSeconds = inputData.getLong("maxSeconds", 120)
-        val wordCount = inputData.getInt("wordCount", 5)
         val index = inputData.getInt("recipientIndex", 0)
         val subscriptionId = inputData.getInt("subscriptionId", SubscriptionManager.INVALID_SUBSCRIPTION_ID)
 
         if (numbers.isEmpty() || numbers.size > 10 || numbers.any { !it.matches(Regex("^\\+?[0-9][0-9 ()-]{5,19}$")) } ||
-            words.size < 2 || words.any(String::isBlank) || index !in numbers.indices || wordCount !in 2..20 ||
+            index !in numbers.indices ||
             minSeconds < 60 || maxSeconds < minSeconds || maxSeconds > 86400 ||
             subscriptionId == SubscriptionManager.INVALID_SUBSCRIPTION_ID
         ) return Result.failure()
@@ -46,7 +44,12 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
         val prefs = applicationContext.getSharedPreferences("asms_log", Context.MODE_PRIVATE)
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         val recipient = numbers[index]
-        val message = (1..wordCount).joinToString(" ") { words.random() }
+        val message = SmsTextGenerator.generate()
+        val characterCount = message.codePointCount(0, message.length)
+        if (characterCount !in 3..68) {
+            setStatus("Генератор создал текст недопустимой длины ($characterCount). Отправка остановлена.")
+            return Result.failure()
+        }
 
         try {
             @Suppress("DEPRECATION")
@@ -91,10 +94,8 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
         val next = OneTimeWorkRequestBuilder<SmsWorker>()
             .setInputData(workDataOf(
                 "numbers" to numbers,
-                "words" to words,
                 "minSeconds" to minSeconds,
                 "maxSeconds" to maxSeconds,
-                "wordCount" to wordCount,
                 "recipientIndex" to nextIndex,
                 "subscriptionId" to subscriptionId
             ))
