@@ -18,6 +18,9 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
@@ -33,7 +36,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            var refresh by remember { mutableIntStateOf(0) }
             ASmsScreen(
+                history = {
+                    refresh
+                    getSharedPreferences("asms_log", MODE_PRIVATE)
+                        .getString("history", "").orEmpty()
+                        .lines().filter(String::isNotBlank)
+                },
                 onStart = { recipients, words, count, interval ->
                     pendingRecipients = recipients
                     pendingWords = words
@@ -43,12 +53,21 @@ class MainActivity : ComponentActivity() {
                         enqueueJob(recipients, words, count, interval)
                     } else permission.launch(Manifest.permission.SEND_SMS)
                 },
-                onStop = { WorkManager.getInstance(this).cancelUniqueWork("asms-send") }
+                onStop = {
+                    WorkManager.getInstance(this).cancelUniqueWork("asms-send")
+                    getSharedPreferences("asms_log", MODE_PRIVATE).edit()
+                        .putString("last_status", "Расписание остановлено").apply()
+                    refresh++
+                },
+                onRefresh = { refresh++ }
             )
         }
     }
 
     private fun enqueueJob(recipients: String, words: String, count: Int, interval: Long) {
+        getSharedPreferences("asms_log", MODE_PRIVATE).edit()
+            .putString("last_status", "Активно. Первая отправка через $interval мин.")
+            .apply()
         val request = OneTimeWorkRequestBuilder<SmsWorker>()
             .setInputData(workDataOf("recipients" to recipients, "words" to words, "count" to count, "interval" to interval))
             .setInitialDelay(interval, TimeUnit.MINUTES)
@@ -59,17 +78,24 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ASmsScreen(onStart: (String, String, Int, Long) -> Unit, onStop: () -> Unit) {
+private fun ASmsScreen(
+    history: () -> List<String>,
+    onStart: (String, String, Int, Long) -> Unit,
+    onStop: () -> Unit,
+    onRefresh: () -> Unit
+) {
     var recipients by remember { mutableStateOf("") }
     var words by remember { mutableStateOf("привет\nкак\nдела\nсегодня\nхорошо\nвстреча\nпогода") }
     var count by remember { mutableStateOf("5") }
     var interval by remember { mutableStateOf("60") }
     var status by remember { mutableStateOf("Готово к настройке") }
+    var showConfirm by remember { mutableStateOf(false) }
+    var logItems by remember { mutableStateOf(emptyList<String>()) }
 
     MaterialTheme {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
             Text("ASms", style = MaterialTheme.typography.headlineLarge)
-            Text("SMS со случайными словами", style = MaterialTheme.typography.titleMedium)
+            Text("Автоматическая отправка SMS", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(18.dp))
             Text("Номера получателей — по одному на строку")
             OutlinedTextField(recipients, { recipients = it }, Modifier.fillMaxWidth(), minLines = 2,
@@ -83,21 +109,53 @@ private fun ASmsScreen(onStart: (String, String, Int, Long) -> Unit, onStop: () 
             Spacer(Modifier.height(16.dp))
             Button(onClick = {
                 val numbers = recipients.lines().map(String::trim).filter(String::isNotBlank).distinct()
-                val dictionary = words.lines().map(String::trim).filter(String::isNotBlank)
-                val n = count.toIntOrNull()?.coerceIn(3, 10) ?: 5
-                val delay = interval.toLongOrNull()?.coerceAtLeast(60) ?: 60
-                if (numbers.isEmpty() || dictionary.size < 3) {
-                    status = "Укажите хотя бы один номер и минимум три слова."
-                } else {
-                    onStart(numbers.joinToString("\n"), dictionary.joinToString("\n"), n, delay)
-                    status = "Задание запланировано. Android запросит разрешение на SMS."
+                val dictionary = words.lines().map(String::trim).filter(String::isNotBlank).distinct()
+                val n = count.toIntOrNull()
+                val delay = interval.toLongOrNull()
+                when {
+                    numbers.isEmpty() -> status = "Введите хотя бы один номер."
+                    numbers.any { !it.matches(Regex("^\\+?[0-9][0-9 ()-]{5,19}$")) } -> status = "Проверьте формат номеров. Используйте международный формат, например +358401234567."
+                    dictionary.size < 3 -> status = "Добавьте минимум три разных слова."
+                    n == null || n !in 3..10 -> status = "Количество слов должно быть от 3 до 10."
+                    delay == null || delay < 60 -> status = "Интервал должен быть не меньше 60 минут."
+                    else -> showConfirm = true
                 }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Запустить") }
-            OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) { Text("Остановить") }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Настроить отправку") }
+            OutlinedButton(onClick = { onStop(); status = "Расписание остановлено." }, modifier = Modifier.fillMaxWidth()) { Text("Остановить") }
             Spacer(Modifier.height(12.dp))
-            Text(status)
-            Spacer(Modifier.height(12.dp))
-            Text("Отправляйте сообщения только адресатам, согласившимся их получать. Отправка выполняется не чаще одного раза в час.")
+            Text(status, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(20.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("История отправок", style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = { logItems = history(); onRefresh() }) { Text("Обновить") }
+            }
+            if (logItems.isEmpty()) {
+                Text("Записей пока нет.", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                logItems.take(50).forEach { entry ->
+                    Text(entry, style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider()
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Расписание повторяется автоматически. Используйте только номера адресатов, которые явно согласились получать такие сообщения. Оператор может взимать плату за SMS.")
         }
+    }
+
+    if (showConfirm) {
+        val numberList = recipients.lines().map(String::trim).filter(String::isNotBlank).distinct()
+        AlertDialog(
+            onDismissRequest = { showConfirm = false },
+            title = { Text("Подтвердите расписание") },
+            text = { Text("Будет отправляться одно SMS каждому из ${numberList.size} указанных номеров каждые ${interval} минут. Продолжайте только если все получатели дали согласие.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showConfirm = false
+                    onStart(numberList.joinToString("\n"), words.lines().map(String::trim).filter(String::isNotBlank).distinct().joinToString("\n"), count.toInt(), interval.toLong())
+                    status = "Расписание сохранено. Первая отправка не раньше чем через ${interval} минут."
+                }) { Text("Подтвердить и запустить") }
+            },
+            dismissButton = { TextButton(onClick = { showConfirm = false }) { Text("Отмена") } }
+        )
     }
 }
