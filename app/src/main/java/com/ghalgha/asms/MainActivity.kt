@@ -137,7 +137,7 @@ private fun DictionarySmsScreen(
     getHistory: () -> String
 ) {
     var numbersText by remember { mutableStateOf("") }
-    var minSeconds by remember { mutableStateOf("60") }
+    var minSeconds by remember { mutableStateOf("1") }
     var maxSeconds by remember { mutableStateOf("120") }
     var status by remember { mutableStateOf("Не запущено") }
     var consentConfirmed by remember { mutableStateOf(false) }
@@ -203,8 +203,8 @@ private fun DictionarySmsScreen(
                     numbers.isEmpty() || numbers.any { !it.matches(Regex("^\\+?[0-9][0-9 ()-]{5,19}$")) } ->
                         status = "Проверьте список телефонных номеров."
                     numbers.size > 10 -> status = "В этой версии допускается не более 10 номеров."
-                    min == null || max == null || min < 60 || max < min || max > 86400 ->
-                        status = "Интервал: от 60 секунд до 24 часов; верхняя граница не меньше нижней."
+                    min == null || max == null || min < 1 || max < min ->
+                        status = "Укажите интервал в секундах: обе границы должны быть не меньше 1, верхняя — не меньше нижней."
                     else -> {
                         parsedNumbers = numbers.toTypedArray()
                         confirm = true
@@ -221,7 +221,7 @@ private fun DictionarySmsScreen(
             Text(history, style = MaterialTheme.typography.bodySmall)
             Text(
                 "Приложение отправляет сообщения только вручную указанным получателям, давшим согласие. " +
-                    "Выбранная SIM используется для всей очереди. Минимальная пауза — 60 секунд. Android может задерживать фоновые задачи. " +
+                     "Выбранная SIM используется для всей очереди. Интервал задаётся в секундах; Android может задерживать фоновые задачи. " +
                     "В истории отдельно отображаются подтверждение отправки оператору и подтверждение доставки, если оператор его предоставляет.",
                 style = MaterialTheme.typography.bodySmall
             )
