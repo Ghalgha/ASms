@@ -34,7 +34,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
             try {
                 val message = words.shuffled().take(count).joinToString(" ")
                 manager.sendTextMessage(number, null, message, null, null)
-                log.add(0, "$now | $number | $message | передано модему")
+                log.add(0, "$now | $number | $message | вызов отправки передан Android; доставка не подтверждена")
             } catch (error: Exception) {
                 log.add(0, "$now | $number | ошибка: ${error.message}")
             }
