@@ -96,6 +96,7 @@ private fun DictionarySmsScreen(
     var maxSeconds by remember { mutableStateOf("120") }
     var wordCount by remember { mutableStateOf("5") }
     var status by remember { mutableStateOf("Не запущено") }
+    var consentConfirmed by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(getHistory()) }
     var confirm by remember { mutableStateOf(false) }
     var parsedNumbers by remember { mutableStateOf(emptyArray<String>()) }
@@ -135,6 +136,13 @@ private fun DictionarySmsScreen(
                     label = { Text("До, секунд") }
                 )
             }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(
+                    checked = consentConfirmed,
+                    onCheckedChange = { consentConfirmed = it }
+                )
+                Text("Все указанные получатели согласились получать эти SMS.")
+            }
             Button(onClick = {
                 val numbers = numbersText.lines().map(String::trim).filter(String::isNotBlank).distinct()
                 val words = wordsText.lines().map(String::trim).filter(String::isNotBlank)
@@ -142,6 +150,7 @@ private fun DictionarySmsScreen(
                 val max = maxSeconds.toLongOrNull()
                 val count = wordCount.toIntOrNull()
                 when {
+                    !consentConfirmed -> status = "Подтвердите согласие всех получателей."
                     numbers.isEmpty() || numbers.any { !it.matches(Regex("^\\+?[0-9][0-9 ()-]{5,19}$")) } ->
                         status = "Проверьте список телефонных номеров."
                     numbers.size > 10 -> status = "В этой версии допускается не более 10 номеров."
