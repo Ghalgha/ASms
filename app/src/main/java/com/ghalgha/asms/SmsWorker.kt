@@ -14,24 +14,20 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import java.text.SimpleDateFormat
 import java.util.ArrayList
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val numbers = inputData.getStringArray("numbers") ?: return Result.failure()
-        val minSeconds = inputData.getLong("minSeconds", 60)
+        val minSeconds = inputData.getLong("minSeconds", 1)
         val maxSeconds = inputData.getLong("maxSeconds", 120)
         val index = inputData.getInt("recipientIndex", 0)
         val subscriptionId = inputData.getInt("subscriptionId", SubscriptionManager.INVALID_SUBSCRIPTION_ID)
 
         if (numbers.isEmpty() || numbers.size > 10 || numbers.any { !it.matches(Regex("^\\+?[0-9][0-9 ()-]{5,19}$")) } ||
-            index !in numbers.indices ||
-            minSeconds < 1 || maxSeconds < minSeconds ||
+            index !in numbers.indices || minSeconds < 1 || maxSeconds < minSeconds ||
             subscriptionId == SubscriptionManager.INVALID_SUBSCRIPTION_ID
         ) return Result.failure()
 
@@ -42,7 +38,6 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
         }
 
         val prefs = applicationContext.getSharedPreferences("asms_log", Context.MODE_PRIVATE)
-        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         val recipient = numbers[index]
         val message = SmsTextGenerator.generate()
         val characterCount = message.codePointCount(0, message.length)
@@ -59,12 +54,8 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
             val deliveryIntents = ArrayList<PendingIntent>()
             parts.forEachIndexed { partIndex, _ ->
                 val requestBase = (System.currentTimeMillis() % Int.MAX_VALUE).toInt() + partIndex * 2
-                sentIntents.add(statusPendingIntent(
-                    "com.ghalgha.asms.SMS_SENT", requestBase, recipient, timestamp, partIndex + 1, parts.size
-                ))
-                deliveryIntents.add(statusPendingIntent(
-                    "com.ghalgha.asms.SMS_DELIVERED", requestBase + 1, recipient, timestamp, partIndex + 1, parts.size
-                ))
+                sentIntents.add(statusPendingIntent("com.ghalgha.asms.SMS_SENT", requestBase, recipient))
+                deliveryIntents.add(statusPendingIntent("com.ghalgha.asms.SMS_DELIVERED", requestBase + 1, recipient))
             }
 
             if (parts.size > 1) {
@@ -72,17 +63,12 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
             } else {
                 manager.sendTextMessage(recipient, null, message, sentIntents.first(), deliveryIntents.first())
             }
-            val oldLog = prefs.getString("history", "").orEmpty().lines().filter(String::isNotBlank)
-            val entry = "$timestamp | $recipient | $message | Запрос передан Android; ожидается подтверждение."
             prefs.edit()
-                .putString("history", (listOf(entry) + oldLog).take(100).joinToString("\n"))
-                .putString("last_status", "Запрос SMS для $recipient передан выбранной SIM; ожидается подтверждение.")
+                .putString("last_status", "SMS для $recipient передано Android; ожидается результат отправки.")
                 .apply()
         } catch (error: Exception) {
-            val oldLog = prefs.getString("history", "").orEmpty().lines().filter(String::isNotBlank)
-            val entry = "$timestamp | $recipient | $message | Ошибка: ${error.message ?: "неизвестная ошибка"}"
+            SmsCounters.record(applicationContext, recipient, false)
             prefs.edit()
-                .putString("history", (listOf(entry) + oldLog).take(100).joinToString("\n"))
                 .putString("last_status", "Ошибка отправки для $recipient. Цикл остановлен.")
                 .apply()
             return Result.failure()
@@ -108,13 +94,10 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
         return Result.success()
     }
 
-    private fun statusPendingIntent(action: String, requestCode: Int, recipient: String, timestamp: String, part: Int, total: Int): PendingIntent {
+    private fun statusPendingIntent(action: String, requestCode: Int, recipient: String): PendingIntent {
         val intent = Intent(applicationContext, SmsStatusReceiver::class.java).apply {
             this.action = action
             putExtra("recipient", recipient)
-            putExtra("timestamp", timestamp)
-            putExtra("part", part)
-            putExtra("total", total)
         }
         return PendingIntent.getBroadcast(
             applicationContext, requestCode, intent,
