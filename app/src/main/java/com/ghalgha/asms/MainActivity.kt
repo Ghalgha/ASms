@@ -23,6 +23,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
+import kotlinx.coroutines.delay
 
 data class SimOption(val subscriptionId: Int, val label: String)
 
@@ -142,6 +143,12 @@ private fun DictionarySmsScreen(
     var status by remember { mutableStateOf("Не запущено") }
     var consentConfirmed by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(getHistory()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            history = getHistory()
+            delay(1000)
+        }
+    }
     var confirm by remember { mutableStateOf(false) }
     var simMenuExpanded by remember { mutableStateOf(false) }
     var parsedNumbers by remember { mutableStateOf(emptyArray<String>()) }
@@ -216,9 +223,14 @@ private fun DictionarySmsScreen(
                 status = "Расписание остановлено."
             }, modifier = Modifier.fillMaxWidth()) { Text("Остановить") }
             Text(status, style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = { history = getHistory() }, modifier = Modifier.fillMaxWidth()) { Text("Обновить историю") }
-            Text("История отправок", style = MaterialTheme.typography.titleMedium)
-            Text(history, style = MaterialTheme.typography.bodySmall)
+            Text("Журнал событий", style = MaterialTheme.typography.titleMedium)
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    history,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             Text(
                 "Приложение отправляет сообщения только вручную указанным получателям, давшим согласие. " +
                      "Выбранная SIM используется для всей очереди. Интервал задаётся в секундах; Android может задерживать фоновые задачи. " +
