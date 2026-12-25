@@ -15,44 +15,59 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 
 class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
-        val number = inputData.getString("number").orEmpty()
-        val message = inputData.getString("message").orEmpty()
-        val interval = inputData.getLong("interval", 60).coerceAtLeast(15)
+        val numbers = inputData.getStringArray("numbers") ?: return Result.failure()
+        val words = inputData.getStringArray("words") ?: return Result.failure()
+        val minSeconds = inputData.getLong("minSeconds", 60).coerceAtLeast(60)
+        val maxSeconds = inputData.getLong("maxSeconds", 120).coerceAtLeast(minSeconds)
+        val wordCount = inputData.getInt("wordCount", 5).coerceIn(2, 20)
+        val index = inputData.getInt("recipientIndex", 0)
 
-        if (number.isBlank() || message.isBlank()) return Result.failure()
+        if (numbers.isEmpty() || words.size < 2 || index !in numbers.indices) return Result.failure()
         if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             applicationContext.getSharedPreferences("asms_log", Context.MODE_PRIVATE).edit()
-                .putString("last_status", "Нет разрешения SEND_SMS. Расписание остановлено.")
-                .apply()
+                .putString("last_status", "Нет разрешения SEND_SMS. Расписание остановлено.").apply()
             return Result.failure()
         }
 
         val prefs = applicationContext.getSharedPreferences("asms_log", Context.MODE_PRIVATE)
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+        val recipient = numbers[index]
+        val message = (1..wordCount).joinToString(" ") { words.random() }
+
         try {
             val manager = applicationContext.getSystemService(SmsManager::class.java)
             val parts = manager.divideMessage(message)
             if (parts.size > 1) {
-                manager.sendMultipartTextMessage(number, null, parts, null, null)
+                manager.sendMultipartTextMessage(recipient, null, parts, null, null)
             } else {
-                manager.sendTextMessage(number, null, message, null, null)
+                manager.sendTextMessage(recipient, null, message, null, null)
             }
             val oldLog = prefs.getString("history", "").orEmpty().lines().filter(String::isNotBlank)
-            val entry = "$timestamp | $number | Вызов отправки передан Android; доставка не подтверждена."
+            val entry = "$timestamp | $recipient | $message | Передано Android; доставка не подтверждена."
             prefs.edit()
                 .putString("history", (listOf(entry) + oldLog).take(100).joinToString("\n"))
-                .putString("last_status", "SMS передано Android для отправки. Доставка не подтверждена.")
+                .putString("last_status", "SMS для $recipient передано Android; доставка не подтверждена.")
                 .apply()
         } catch (error: Exception) {
-            prefs.edit().putString("last_status", "Ошибка отправки: ${error.message}").apply()
+            prefs.edit().putString("last_status", "Ошибка отправки для $recipient: ${error.message}").apply()
         }
 
+        val nextIndex = (index + 1) % numbers.size
+        val delay = if (minSeconds == maxSeconds) minSeconds else Random.nextLong(minSeconds, maxSeconds + 1)
         val next = OneTimeWorkRequestBuilder<SmsWorker>()
-            .setInputData(workDataOf("number" to number, "message" to message, "interval" to interval))
-            .setInitialDelay(interval, TimeUnit.MINUTES)
+            .setInputData(workDataOf(
+                "numbers" to numbers,
+                "words" to words,
+                "minSeconds" to minSeconds,
+                "maxSeconds" to maxSeconds,
+                "wordCount" to wordCount,
+                "recipientIndex" to nextIndex
+            ))
+            .setInitialDelay(delay, TimeUnit.SECONDS)
             .addTag("asms")
             .build()
         WorkManager.getInstance(applicationContext).enqueueUniqueWork("asms-send", ExistingWorkPolicy.APPEND, next)
