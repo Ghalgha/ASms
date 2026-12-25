@@ -31,7 +31,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
 
         if (numbers.isEmpty() || numbers.size > 10 || numbers.any { !it.matches(Regex("^\\+?[0-9][0-9 ()-]{5,19}$")) } ||
             index !in numbers.indices ||
-            minSeconds < 60 || maxSeconds < minSeconds || maxSeconds > 86400 ||
+            minSeconds < 1 || maxSeconds < minSeconds ||
             subscriptionId == SubscriptionManager.INVALID_SUBSCRIPTION_ID
         ) return Result.failure()
 
