@@ -29,7 +29,7 @@ data class SimOption(val subscriptionId: Int, val label: String)
 
 class MainActivity : ComponentActivity() {
     private var pendingNumbers = emptyArray<String>()
-    private var pendingMin = 60L
+    private var pendingMin = 1L
     private var pendingMax = 120L
     private var pendingSubscriptionId = SubscriptionManager.INVALID_SUBSCRIPTION_ID
 
@@ -81,9 +81,7 @@ class MainActivity : ComponentActivity() {
                 getHistory = {
                     val prefs = getSharedPreferences("asms_log", MODE_PRIVATE)
                     val status = prefs.getString("last_status", "Нет данных").orEmpty()
-                    val history = prefs.getString("history", "").orEmpty()
-                    "Статус: $status\n\nИстория отправок:\n" +
-                        if (history.isBlank()) "Записей пока нет." else history
+                    "Статус: $status\n\nСтатистика по номерам:\n" + SmsCounters.summary(this@MainActivity)
                 }
             )
         }
@@ -109,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 .putString("last_status", "Не выбрана активная SIM-карта.").apply()
             return
         }
+        SmsCounters.reset(this, numbers)
         val delay = if (min == max) min else Random.nextLong(min, max + 1)
         getSharedPreferences("asms_log", MODE_PRIVATE).edit()
             .putString("last_status", "Запущено через выбранную SIM. Первая отправка примерно через $delay сек.").apply()
