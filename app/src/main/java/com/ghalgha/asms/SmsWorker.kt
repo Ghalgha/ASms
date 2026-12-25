@@ -21,13 +21,13 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
     override fun doWork(): Result {
         val numbers = inputData.getStringArray("numbers") ?: return Result.failure()
         val words = inputData.getStringArray("words") ?: return Result.failure()
-        val minSeconds = inputData.getLong("minSeconds", 60).coerceAtLeast(60)
-        val maxSeconds = inputData.getLong("maxSeconds", 120).coerceAtLeast(minSeconds)
-        val wordCount = inputData.getInt("wordCount", 5).coerceIn(2, 20)
+        val minSeconds = inputData.getLong("minSeconds", 60)
+        val maxSeconds = inputData.getLong("maxSeconds", 120)
+        val wordCount = inputData.getInt("wordCount", 5)
         val index = inputData.getInt("recipientIndex", 0)
 
         if (numbers.isEmpty() || numbers.size > 10 || numbers.any { !it.matches(Regex("^\\+?[0-9][0-9 ()-]{5,19}$")) } ||
-            words.size < 2 || index !in numbers.indices || minSeconds < 60 || maxSeconds < minSeconds || maxSeconds > 86400
+            words.size < 2 || words.any(String::isBlank) || index !in numbers.indices || wordCount !in 2..20 || minSeconds < 60 || maxSeconds < minSeconds || maxSeconds > 86400
         ) return Result.failure()
 
         if (isStopped) return Result.failure()
@@ -60,7 +60,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
             val oldLog = prefs.getString("history", "").orEmpty().lines().filter(String::isNotBlank)
             val entry = "$timestamp | $recipient | $message | Ошибка: ${error.message ?: "неизвестная ошибка"}"
             prefs.edit()
-                .putString("history", (listOf(entry) + oldLog).take(100).joinToString("\\n"))
+                .putString("history", (listOf(entry) + oldLog).take(100).joinToString("\n"))
                 .putString("last_status", "Ошибка отправки для $recipient. Цикл остановлен.")
                 .apply()
             return Result.failure()
