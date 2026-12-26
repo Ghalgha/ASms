@@ -37,8 +37,10 @@ class MainActivity : ComponentActivity() {
         if (granted) startSchedule(pendingNumbers, pendingMin, pendingMax, pendingSubscriptionId)
     }
 
-    private val phonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        // The UI reload button refreshes the SIM list after the permission dialog.
+    private var refreshSimsCallback: (() -> Unit)? = null
+
+    private val phonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) refreshSimsCallback?.invoke()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,20 +50,24 @@ class MainActivity : ComponentActivity() {
             var selectedSimId by remember {
                 mutableIntStateOf(sims.firstOrNull()?.subscriptionId ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID)
             }
+            val refreshSims = {
+                sims = loadSims()
+                if (sims.none { it.subscriptionId == selectedSimId }) {
+                    selectedSimId = sims.firstOrNull()?.subscriptionId ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                }
+            }
+            refreshSimsCallback = refreshSims
+            LaunchedEffect(Unit) {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+                    refreshSims()
+                } else {
+                    phonePermission.launch(Manifest.permission.READ_PHONE_STATE)
+                }
+            }
             DictionarySmsScreen(
                 sims = sims,
                 selectedSimId = selectedSimId,
                 onSelectSim = { selectedSimId = it },
-                onReloadSims = {
-                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
-                        sims = loadSims()
-                        if (sims.none { it.subscriptionId == selectedSimId }) {
-                            selectedSimId = sims.firstOrNull()?.subscriptionId ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
-                        }
-                    } else {
-                        phonePermission.launch(Manifest.permission.READ_PHONE_STATE)
-                    }
-                },
                 onStart = { numbers, min, max, subscriptionId ->
                     pendingNumbers = numbers
                     pendingMin = min
@@ -82,6 +88,13 @@ class MainActivity : ComponentActivity() {
                     val prefs = getSharedPreferences("asms_log", MODE_PRIVATE)
                     val status = prefs.getString("last_status", "Нет данных").orEmpty()
                     "Статус: $status\n\nСтатистика по номерам:\n" + SmsCounters.summary(this@MainActivity)
+                },
+                getIsRunning = {
+                    WorkManager.getInstance(this@MainActivity)
+                        .getWorkInfosForUniqueWork("asms-send").get()
+                        .any { it.state == androidx.work.WorkInfo.State.ENQUEUED ||
+                            it.state == androidx.work.WorkInfo.State.RUNNING ||
+                            it.state == androidx.work.WorkInfo.State.BLOCKED }
                 }
             )
         }
@@ -131,10 +144,10 @@ private fun DictionarySmsScreen(
     sims: List<SimOption>,
     selectedSimId: Int,
     onSelectSim: (Int) -> Unit,
-    onReloadSims: () -> Unit,
     onStart: (Array<String>, Long, Long, Int) -> Unit,
     onStop: () -> Unit,
-    getHistory: () -> String
+    getHistory: () -> String,
+    getIsRunning: () -> Boolean
 ) {
     var numbersText by remember { mutableStateOf("") }
     var minSeconds by remember { mutableStateOf("1") }
@@ -142,9 +155,11 @@ private fun DictionarySmsScreen(
     var status by remember { mutableStateOf("Не запущено") }
     var consentConfirmed by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(getHistory()) }
+    var isRunning by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             history = getHistory()
+            isRunning = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { getIsRunning() }
             delay(1000)
         }
     }
@@ -172,9 +187,8 @@ private fun DictionarySmsScreen(
                     }
                 }
             }
-            OutlinedButton(onClick = onReloadSims, modifier = Modifier.fillMaxWidth()) { Text("Обновить список SIM") }
             if (sims.isEmpty()) {
-                Text("Активные SIM не обнаружены. Разрешите доступ к состоянию телефона и обновите список. Для отправки SMS нужна активная SIM с поддержкой SMS.")
+                Text("Активные SIM не обнаружены. Разрешите доступ к состоянию телефона. Список загрузится автоматически. Для отправки SMS нужна активная SIM с поддержкой SMS.")
             }
             OutlinedTextField(
                 value = numbersText, onValueChange = { numbersText = it },
@@ -200,6 +214,11 @@ private fun DictionarySmsScreen(
                 Text("Все указанные получатели согласились получать эти SMS.")
             }
             Button(onClick = {
+                if (isRunning) {
+                    onStop()
+                    isRunning = false
+                    status = "Расписание остановлено."
+                } else {
                 val numbers = numbersText.lines().map(String::trim).filter(String::isNotBlank).distinct()
                 val min = minSeconds.toLongOrNull()
                 val max = maxSeconds.toLongOrNull()
@@ -216,11 +235,8 @@ private fun DictionarySmsScreen(
                         confirm = true
                     }
                 }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Запустить") }
-            OutlinedButton(onClick = {
-                onStop()
-                status = "Расписание остановлено."
-            }, modifier = Modifier.fillMaxWidth()) { Text("Остановить") }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text(if (isRunning) "Остановить" else "Запустить") }
             Text(status, style = MaterialTheme.typography.bodyMedium)
             Text("Журнал событий", style = MaterialTheme.typography.titleMedium)
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -251,6 +267,7 @@ private fun DictionarySmsScreen(
                 TextButton(onClick = {
                     confirm = false
                     onStart(parsedNumbers, minSeconds.toLong(), maxSeconds.toLong(), selectedSimId)
+                    isRunning = true
                     status = "Расписание запущено."
                 }) { Text("Подтвердить") }
             },
