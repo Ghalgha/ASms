@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
@@ -18,7 +17,6 @@ import androidx.work.workDataOf
 import java.util.ArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
-import java.util.UUID
 
 class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
@@ -52,19 +50,12 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
             @Suppress("DEPRECATION")
             val manager = SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
             val parts = manager.divideMessage(message)
-            val messageId = UUID.randomUUID().toString()
-            val sentIntents = ArrayList<PendingIntent>()
-            val deliveryIntents = ArrayList<PendingIntent>()
-            parts.forEachIndexed { partIndex, _ ->
-                sentIntents.add(statusPendingIntent("com.ghalgha.asms.SMS_SENT", messageId, partIndex, parts.size, recipient))
-                deliveryIntents.add(statusPendingIntent("com.ghalgha.asms.SMS_DELIVERED", messageId, partIndex, parts.size, recipient))
-            }
-
-            if (parts.size > 1) {
-                manager.sendMultipartTextMessage(recipient, null, parts, sentIntents, deliveryIntents)
-            } else {
-                manager.sendTextMessage(recipient, null, message, sentIntents.first(), deliveryIntents.first())
-            }
+            val messageId = java.util.UUID.randomUUID().toString()
+            manager.sendTextMessage(
+                recipient, null, message,
+                statusPendingIntent("com.ghalgha.asms.SMS_SENT", messageId, recipient),
+                statusPendingIntent("com.ghalgha.asms.SMS_DELIVERED", messageId, recipient)
+            )
             prefs.edit()
                 .putString("last_status", "SMS для $recipient передано Android; ожидается результат отправки.")
                 .apply()
@@ -96,21 +87,14 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
         return Result.success()
     }
 
-    private fun statusPendingIntent(
-        action: String,
-        messageId: String,
-        partIndex: Int,
-        partCount: Int,
-        recipient: String
-    ): PendingIntent {
-        val requestCode = messageId.hashCode() * 31 + partIndex * 2 +
+    private fun statusPendingIntent(action: String, messageId: String, recipient: String): PendingIntent {
+        val requestCode = messageId.hashCode() * 31 +
             if (action == "com.ghalgha.asms.SMS_DELIVERED") 1 else 0
         val intent = Intent(applicationContext, SmsStatusReceiver::class.java).apply {
             this.action = action
-            data = Uri.parse("asms://$action/$messageId/$partIndex")
+            data = android.net.Uri.parse("asms://$action/$messageId")
             putExtra("recipient", recipient)
             putExtra("messageId", messageId)
-            putExtra("partCount", partCount)
         }
         return PendingIntent.getBroadcast(
             applicationContext, requestCode, intent,
