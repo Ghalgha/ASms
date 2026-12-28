@@ -48,7 +48,12 @@ object SmsCounters {
             .putInt("${k}_sent", prefs.getInt("${k}_sent", 0) + 1)
             .putInt("${k}_pending", prefs.getInt("${k}_pending", 0) + 1)
             .putBoolean("${message}_sent_recorded", true).apply()
-        setStatus(context, "SMS для $number передано оператору; ожидается подтверждение доставки.")
+        if (prefs.contains("${message}_delivery_result")) {
+            finish(context, number, message, prefs.getBoolean("${message}_delivery_result", false),
+                if (prefs.getBoolean("${message}_delivery_result", false)) "SMS доставлено получателю $number" else "Ошибка доставки SMS получателю $number")
+        } else {
+            setStatus(context, "SMS для $number передано оператору; ожидается подтверждение доставки.")
+        }
     }
 
     @Synchronized
@@ -57,7 +62,8 @@ object SmsCounters {
         val message = "message_$id"
         if (prefs.getBoolean("${message}_terminal", false)) return
         if (!prefs.getBoolean("${message}_sent_recorded", false)) {
-            setStatus(context, "Получен отчёт о доставке SMS для $number.")
+            prefs.edit().putBoolean("${message}_delivery_result", success).apply()
+            return
         }
         finish(context, number, message, success,
             if (success) "SMS доставлено получателю $number" else "Ошибка доставки SMS получателю $number")
