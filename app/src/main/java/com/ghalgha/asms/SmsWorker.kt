@@ -14,7 +14,6 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import java.util.ArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
@@ -49,7 +48,6 @@ class SmsWorker(context: Context, params: WorkerParameters) : Worker(context, pa
         try {
             @Suppress("DEPRECATION")
             val manager = SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
-            val parts = manager.divideMessage(message)
             val messageId = java.util.UUID.randomUUID().toString()
             manager.sendTextMessage(
                 recipient, null, message,
